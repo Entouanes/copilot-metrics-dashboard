@@ -3,6 +3,22 @@ import { format, startOfWeek, parse, isValid } from "date-fns";
 import { UserDailyMetrics, CopilotUsageOutput, Breakdown } from "@/features/common/models";
 
 /**
+ * Values of the `feature` dimension (in `totals_by_feature`/`totals_by_language_feature`/etc.)
+ * that represent chat activity - inline chat and every chat-panel mode. Used to derive
+ * `total_chats`/`total_chat_insertion_events` below. See
+ * https://docs.github.com/en/copilot/reference/copilot-usage-metrics/copilot-usage-metrics#breakdown-dimension-values
+ */
+const CHAT_FEATURE_VALUES = new Set([
+  "chat_inline",
+  "chat_panel_ask_mode",
+  "chat_panel_edit_mode",
+  "chat_panel_agent_mode",
+  "chat_panel_plan_mode",
+  "chat_panel_custom_mode",
+  "chat_panel_unknown_mode",
+]);
+
+/**
  * Aggregates Gen-3 per-user daily Copilot activity records into the dashboard's existing
  * per-day `CopilotUsageOutput`/`Breakdown` shape (kept unchanged from the Gen-2 era so every
  * chart component continues to work unmodified).
@@ -16,11 +32,15 @@ import { UserDailyMetrics, CopilotUsageOutput, Breakdown } from "@/features/comm
  *   received a suggestion" style passive rows in some Gen-3 tenants).
  * - `total_ide_engaged_users` = distinct users with at least one `totals_by_ide` entry.
  * - `total_chat_engaged_users` = distinct users with `used_chat === true`.
- * - `total_chats` / `total_chat_insertion_events` / `total_chat_copy_events` have no documented
- *   Gen-3 per-day equivalent (the API exposes a `used_chat` boolean and generic interaction
- *   counters, not chat-specific insertion/copy counts) and are set to 0. The Chat acceptance
- *   rate / chat suggestions charts will show flat zero until GitHub exposes an equivalent
- *   counter - this is a known, documented capability gap from the migration, not a bug.
+ * - `total_chats` / `total_chat_insertion_events` are derived from `totals_by_feature` entries
+ *   whose `feature` value is a chat mode (`chat_inline`, `chat_panel_*_mode` - see
+ *   `CHAT_FEATURE_VALUES`): `user_initiated_interaction_count` sums to `total_chats`, and
+ *   `code_acceptance_activity_count` sums to `total_chat_insertion_events`. Gen-3 does not split
+ *   "inserted into editor" vs. "copied" acceptances the way Gen-2 did - `code_acceptance_activity_count`
+ *   is a single combined counter for all built-in accept actions (apply/insert/copy). That
+ *   specific split is genuinely unavailable, so the combined count is reported as
+ *   `total_chat_insertion_events` and `total_chat_copy_events` is fixed at `0` (see README "Known
+ *   capability gaps" and the chat chart's updated labels/description).
  * - `breakdown` rows are built from two independent Gen-3 arrays that are NOT a strict
  *   hierarchy (unlike Gen-2's editor > model > language tree): `totals_by_language_feature`
  *   (language dimension) supplies the row that carries suggestion/acceptance/LOC counts, and
@@ -57,6 +77,8 @@ export const applyTimeFrameLabel = (
     let totalCodeAcceptances = 0;
     let totalCodeLinesSuggested = 0;
     let totalCodeLinesAccepted = 0;
+    let totalChats = 0;
+    let totalChatAcceptedActions = 0;
 
     const languageBreakdown = new Map<
       string,
@@ -96,6 +118,13 @@ export const applyTimeFrameLabel = (
         (user.loc_suggested_to_delete_sum || 0);
       totalCodeLinesAccepted +=
         (user.loc_added_sum || 0) + (user.loc_deleted_sum || 0);
+
+      (user.totals_by_feature || []).forEach((entry) => {
+        if (entry.feature && CHAT_FEATURE_VALUES.has(entry.feature)) {
+          totalChats += entry.user_initiated_interaction_count || 0;
+          totalChatAcceptedActions += entry.code_acceptance_activity_count || 0;
+        }
+      });
 
       (user.totals_by_language_feature || []).forEach((entry) => {
         const language = entry.language || "unknown";
@@ -167,9 +196,11 @@ export const applyTimeFrameLabel = (
       total_code_lines_suggested: totalCodeLinesSuggested,
       total_code_lines_accepted: totalCodeLinesAccepted,
       total_chat_engaged_users: chatEngagedUserIds.size,
-      // No documented Gen-3 per-day equivalent - see doc comment above.
-      total_chats: 0,
-      total_chat_insertion_events: 0,
+      total_chats: totalChats,
+      // Gen-3's `code_acceptance_activity_count` combines "applied/inserted" and "copied"
+      // acceptances into a single counter - see doc comment above. `total_chat_copy_events` is
+      // fixed at 0 since that specific split no longer exists in the API.
+      total_chat_insertion_events: totalChatAcceptedActions,
       total_chat_copy_events: 0,
       day,
       breakdown: breakdowns,

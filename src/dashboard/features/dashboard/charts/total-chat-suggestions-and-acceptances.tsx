@@ -24,7 +24,7 @@ export const TotalChatsAndAcceptances = () => {
     <Card className="col-span-4">
       <ChartHeader
         title="Total chat suggestions and acceptance"
-        description="The total number of Copilot Chat suggestions, including insertion and copy events vs the total number of Copilot Chats."
+        description="The total number of Copilot Chat interactions vs. accepted chat actions (apply/insert and copy combined - Gen-3 no longer reports these as separate counters)."
       />
       <CardContent>
         <ChartContainer config={chartConfig} className="w-full h-80">
@@ -84,11 +84,11 @@ const chartConfig: Record<
     key: "totalChats",
   },
   ["totalChatInsertionEvents"]: {
-    label: "Total Chat Insertion Events",
+    label: "Total Chat Accepted Actions",
     key: "totalChatInsertionEvents",
   },
   ["totalChatCopyEvents"]: {
-    label: "Total Chat Copy Events",
+    label: "Total Chat Copy Events (not split out in Gen-3)",
     key: "totalChatCopyEvents",
   },
   ["timeFrameDisplay"]: {

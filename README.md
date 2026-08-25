@@ -217,12 +217,25 @@ correctly-scoped token. Confirm this with your GitHub Enterprise admin before tr
 
 ## Known capability gaps
 
-- **Chat metrics.** Gen-3's per-user daily report exposes only a boolean `used_chat` flag and
-  generic interaction counters — there is no documented per-day equivalent of Gen-2's
-  `total_chats` / `total_chat_insertion_events` / `total_chat_copy_events`. These fields are set
-  to `0` in the migrated data model (rather than fabricated), so the **Chat acceptance rate** and
-  **Chat suggestions & acceptances** charts will show flat zero. If GitHub exposes an equivalent
-  counter in a future report, these charts can be reconnected.
+- **Chat metrics: derived, not dedicated.** Gen-3 does not have dedicated `total_chats` /
+  `total_chat_insertion_events` / `total_chat_copy_events` counters like Gen-2 did. Instead, chat
+  activity shows up as `feature` dimension values (`chat_inline`, `chat_panel_ask_mode`,
+  `chat_panel_edit_mode`, `chat_panel_agent_mode`, `chat_panel_plan_mode`, `chat_panel_custom_mode`,
+  `chat_panel_unknown_mode`) inside each user's `totals_by_feature` breakdown array. The dashboard
+  derives `total_chats` by summing `user_initiated_interaction_count` and
+  `total_chat_insertion_events` by summing `code_acceptance_activity_count` across those chat
+  entries (see `applyTimeFrameLabel` in `src/dashboard/utils/helpers.ts`). **Validate field-for-field
+  parity against production data before go-live** — the mapping is based on GitHub's documented
+  field semantics, not a byte-for-byte comparison against real Gen-2 vs. Gen-3 output for the same
+  tenant/day.
+- **Chat insert-vs-copy split is gone.** Gen-2 tracked "inserted into editor" and "copied" chat
+  acceptances as two separate counters. Gen-3's `code_acceptance_activity_count` is a single
+  combined counter for "all built-in accept actions ... and use of the Copy button" — there is no
+  field to split them back out. The dashboard reports the full combined count as
+  `total_chat_insertion_events` and fixes `total_chat_copy_events` at `0`; the **Chat suggestions &
+  acceptances** chart labels/description have been updated accordingly so this isn't presented as
+  "zero copy events ever happened." This is a genuine, permanent granularity loss from the API, not
+  a bug in the migration.
 - **28-day rolling window vs. daily reports.** The dashboard aggregates a rolling window from
   daily reports; GitHub's own `totals_by_ai_adoption_phase` cohort figures are a per-day count, so
   expect minor reconciliation differences between the dashboard's distinct-user-across-window
@@ -234,6 +247,9 @@ correctly-scoped token. Confirm this with your GitHub Enterprise admin before tr
   telemetry pipeline from IDE-based activity and are never merged into IDE active-user counts.
 - **`Unknown` breakdown values** in language/feature/model dimensions are expected from older
   IDE/extension clients that send incomplete telemetry — not an ingestion bug.
+- **Report history window.** Gen-3 reports are available starting from **October 10, 2025**, with
+  up to **1 year** of historical data reachable via the `*-1-day?day=` endpoints. There is no way
+  to backfill Gen-3 data further back than that regardless of how long Gen-2 data was retained.
 
 ## Preview-status API dependencies
 
