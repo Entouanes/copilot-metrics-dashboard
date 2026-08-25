@@ -39,6 +39,14 @@ const fetchEnvelope = async (
   }
 
   if (!response.ok) {
+    // Diagnostic only: a 404 here is surprising if the same org/token/endpoint works via
+    // curl, so surface exactly what this server process actually sent (never log the token
+    // itself) to make config drift between this process and a manual curl test visible.
+    if (response.status === 404) {
+      console.error(
+        `Gen-3 Copilot Metrics report 404 - request diagnostics: url=${url} tokenLength=${token.length} apiVersion=${JSON.stringify(version)}`
+      );
+    }
     throw new Error(
       `Gen-3 Copilot Metrics report request failed: HTTP ${response.status} ${response.statusText} (${url})`
     );
