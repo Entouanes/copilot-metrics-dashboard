@@ -45,6 +45,8 @@ var databaseName = 'platform-engineering'
 var orgContainerName = 'history'
 var metricsContainerName = 'metrics_history'
 var seatsContainerName = 'seats_history'
+var userMetricsContainerName = 'user_metrics_history'
+var aggregatedMetricsContainerName = 'aggregated_metrics_history'
 
 resource appServicePlan 'Microsoft.Web/serverfarms@2020-06-01' = {
   name: appserviceName
@@ -330,6 +332,43 @@ resource seatsHistoryContainer 'Microsoft.DocumentDB/databaseAccounts/sqlDatabas
       partitionKey: {
         paths: [
           '/date'
+        ]
+        kind: 'Hash'
+      }
+    }
+  }
+}
+
+// Gen-3 Copilot Metrics API containers. Kept separate from metricsHistoryContainer/
+// seatsHistoryContainer (which store legacy Gen-2 data as read-only history) since the
+// Gen-3 per-user and aggregated report shapes are materially different. Partition key is
+// /day (not /organization or /enterprise) to keep per-partition size bounded regardless of
+// tenant history length and to stay consistent with the existing history containers above.
+resource userMetricsHistoryContainer 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers@2022-05-15' = {
+  name: userMetricsContainerName
+  parent: database
+  properties: {
+    resource: {
+      id: userMetricsContainerName
+      partitionKey: {
+        paths: [
+          '/day'
+        ]
+        kind: 'Hash'
+      }
+    }
+  }
+}
+
+resource aggregatedMetricsHistoryContainer 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers@2022-05-15' = {
+  name: aggregatedMetricsContainerName
+  parent: database
+  properties: {
+    resource: {
+      id: aggregatedMetricsContainerName
+      partitionKey: {
+        paths: [
+          '/day'
         ]
         kind: 'Hash'
       }

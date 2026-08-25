@@ -31,7 +31,11 @@
     <Using Include="System.Threading.ExecutionContext" Alias="ExecutionContext" />
   </ItemGroup>
   <ItemGroup>
-    <None Remove="TestData\metrics.json" />
-    <EmbeddedResource Include="TestData\metrics.json" />
+    <None Remove="TestData\users_daily.json" />
+    <EmbeddedResource Include="TestData\users_daily.json" />
+    <None Remove="TestData\user_teams_daily.json" />
+    <EmbeddedResource Include="TestData\user_teams_daily.json" />
+    <None Remove="TestData\aggregated_daily.json" />
+    <EmbeddedResource Include="TestData\aggregated_daily.json" />
   </ItemGroup>
 </Project>

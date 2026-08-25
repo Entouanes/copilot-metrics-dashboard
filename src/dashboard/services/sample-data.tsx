@@ -1,157 +1,155 @@
-import { CopilotMetrics } from "@/features/common/models";
+import { UserDailyMetrics } from "@/features/common/models";
 
-export const sampleData: CopilotMetrics[] = 
-[
+/**
+ * Representative Gen-3 per-user daily activity rows (the shape returned, one line at a time,
+ * by the `*-users-1-day`/`*-users-28-day/latest` NDJSON reports) used as fallback/demo data and
+ * by the chart unit tests. Two days are represented:
+ *
+ * - "2024-06-24": 4 users total. user-1 and user-4 have code-generation activity (100/80 and
+ *   50/40 suggestions/acceptances - 150 suggested, 120 accepted overall, an even 80% acceptance
+ *   rate on both the count and LOC axes). user-1 and user-3 are also chat-engaged, each with a
+ *   `totals_by_feature` entry for a chat mode (10 chat interactions / 6 accepted actions for
+ *   user-1, 3 / 2 for user-3 - 13 total chats, 8 total chat-accepted actions for the day) so the
+ *   chat-derivation logic in `applyTimeFrameLabel` has real, non-zero data to aggregate. user-2 is
+ *   present (active) but has no activity of any kind (not engaged, not chat, no IDE).
+ * - "2024-07-22": 2 users total. user-1 has code-generation activity (80 suggested / 30
+ *   accepted - 37.5% acceptance rate) and no chat activity (`totals_by_feature` empty). user-2 is
+ *   present but inactive.
+ */
+export const sampleData: UserDailyMetrics[] = [
   {
-    "date": "2024-06-24",
-    "total_active_users": 24,
-    "total_engaged_users": 20,
-    "copilot_ide_code_completions": {
-      "total_engaged_users": 20,
-      "languages": [
-        {
-          "name": "python",
-          "total_engaged_users": 10
-        },
-        {
-          "name": "ruby",
-          "total_engaged_users": 10
-        }
-      ],
-      "editors": [
-        {
-          "name": "vscode",
-          "total_engaged_users": 13,
-          "models": [
-            {
-              "name": "default",
-              "is_custom_model": false,
-              "custom_model_training_date": null,
-              "total_engaged_users": 13,
-              "languages": [
-                {
-                  "name": "python",
-                  "total_engaged_users": 6,
-                  "total_code_suggestions": 249,
-                  "total_code_acceptances": 123,
-                  "total_code_lines_suggested": 225,
-                  "total_code_lines_accepted": 135
-                },
-                {
-                  "name": "ruby",
-                  "total_engaged_users": 7,
-                  "total_code_suggestions": 496,
-                  "total_code_acceptances": 253,
-                  "total_code_lines_suggested": 520,
-                  "total_code_lines_accepted": 270
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "name": "neovim",
-          "total_engaged_users": 7,
-          "models": [
-            {
-              "name": "a-custom-model",
-              "is_custom_model": true,
-              "custom_model_training_date": "2024-02-01",
-              "total_engaged_users": 4,
-              "languages": [
-                {
-                  "name": "typescript",
-                  "total_engaged_users": 3,
-                  "total_code_suggestions": 112,
-                  "total_code_acceptances": 56,
-                  "total_code_lines_suggested": 143,
-                  "total_code_lines_accepted": 61
-                },
-                {
-                  "name": "go",
-                  "total_engaged_users": 4,
-                  "total_code_suggestions": 132,
-                  "total_code_acceptances": 67,
-                  "total_code_lines_suggested": 154,
-                  "total_code_lines_accepted": 72
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    },
-    "copilot_ide_chat": {
-      "total_engaged_users": 13,
-      "editors": [
-        {
-          "name": "vscode",
-          "total_engaged_users": 13,
-          "models": [
-            {
-              "name": "default",
-              "is_custom_model": false,
-              "custom_model_training_date": null,
-              "total_engaged_users": 12,
-              "total_chats": 45,
-              "total_chat_insertion_events": 12,
-              "total_chat_copy_events": 16
-            },
-            {
-              "name": "a-custom-model",
-              "is_custom_model": true,
-              "custom_model_training_date": "2024-02-01",
-              "total_engaged_users": 1,
-              "total_chats": 10,
-              "total_chat_insertion_events": 11,
-              "total_chat_copy_events": 3
-            }
-          ]
-        }
-      ]
-    },
-    "copilot_dotcom_chat": {
-      "total_engaged_users": 14,
-      "models": [
-        {
-          "name": "default",
-          "is_custom_model": false,
-          "custom_model_training_date": null,
-          "total_engaged_users": 14,
-          "total_chats": 38
-        }
-      ]
-    },
-    "copilot_dotcom_pull_requests": {
-      "total_engaged_users": 12,
-      "repositories": [
-        {
-          "name": "demo/repo1",
-          "total_engaged_users": 8,
-          "models": [
-            {
-              "name": "default",
-              "is_custom_model": false,
-              "custom_model_training_date": null,
-              "total_pr_summaries_created": 6,
-              "total_engaged_users": 8
-            }
-          ]
-        },
-        {
-          "name": "demo/repo2",
-          "total_engaged_users": 4,
-          "models": [
-            {
-              "name": "a-custom-model",
-              "is_custom_model": true,
-              "custom_model_training_date": "2024-02-01",
-              "total_pr_summaries_created": 10,
-              "total_engaged_users": 4
-            }
-          ]
-        }
-      ]
-    }
-  }
-]
+    user_id: 1,
+    user_login: "user-1",
+    day: "2024-06-24",
+    used_chat: true,
+    user_initiated_interaction_count: 10,
+    code_generation_activity_count: 100,
+    code_acceptance_activity_count: 80,
+    loc_suggested_to_add_sum: 100,
+    loc_suggested_to_delete_sum: 0,
+    loc_added_sum: 80,
+    loc_deleted_sum: 0,
+    totals_by_language_feature: [
+      {
+        language: "python",
+        code_generation_activity_count: 100,
+        code_acceptance_activity_count: 80,
+        loc_suggested_to_add_sum: 100,
+        loc_suggested_to_delete_sum: 0,
+        loc_added_sum: 80,
+        loc_deleted_sum: 0,
+      },
+    ],
+    totals_by_feature: [
+      {
+        feature: "chat_panel_ask_mode",
+        user_initiated_interaction_count: 10,
+        code_acceptance_activity_count: 6,
+      },
+    ],
+    totals_by_ide: [{ ide: "vscode" }],
+  },
+  {
+    user_id: 2,
+    user_login: "user-2",
+    day: "2024-06-24",
+    used_chat: false,
+    user_initiated_interaction_count: 0,
+    code_generation_activity_count: 0,
+    code_acceptance_activity_count: 0,
+    loc_suggested_to_add_sum: 0,
+    loc_suggested_to_delete_sum: 0,
+    loc_added_sum: 0,
+    loc_deleted_sum: 0,
+    totals_by_language_feature: [],
+    totals_by_feature: [],
+    totals_by_ide: [],
+  },
+  {
+    user_id: 3,
+    user_login: "user-3",
+    day: "2024-06-24",
+    used_chat: true,
+    user_initiated_interaction_count: 3,
+    code_generation_activity_count: 0,
+    code_acceptance_activity_count: 0,
+    loc_suggested_to_add_sum: 0,
+    loc_suggested_to_delete_sum: 0,
+    loc_added_sum: 0,
+    loc_deleted_sum: 0,
+    totals_by_language_feature: [],
+    totals_by_feature: [
+      {
+        feature: "chat_inline",
+        user_initiated_interaction_count: 3,
+        code_acceptance_activity_count: 2,
+      },
+    ],
+    totals_by_ide: [{ ide: "neovim" }],
+  },
+  {
+    user_id: 4,
+    user_login: "user-4",
+    day: "2024-06-24",
+    used_chat: false,
+    user_initiated_interaction_count: 0,
+    code_generation_activity_count: 50,
+    code_acceptance_activity_count: 40,
+    loc_suggested_to_add_sum: 50,
+    loc_suggested_to_delete_sum: 0,
+    loc_added_sum: 40,
+    loc_deleted_sum: 0,
+    totals_by_language_feature: [
+      {
+        language: "ruby",
+        code_generation_activity_count: 50,
+        code_acceptance_activity_count: 40,
+        loc_suggested_to_add_sum: 50,
+        loc_suggested_to_delete_sum: 0,
+        loc_added_sum: 40,
+        loc_deleted_sum: 0,
+      },
+    ],
+    totals_by_ide: [{ ide: "vscode" }],
+  },
+  {
+    user_id: 1,
+    user_login: "user-1",
+    day: "2024-07-22",
+    used_chat: false,
+    user_initiated_interaction_count: 1,
+    code_generation_activity_count: 80,
+    code_acceptance_activity_count: 30,
+    loc_suggested_to_add_sum: 80,
+    loc_suggested_to_delete_sum: 0,
+    loc_added_sum: 30,
+    loc_deleted_sum: 0,
+    totals_by_language_feature: [
+      {
+        language: "typescript",
+        code_generation_activity_count: 80,
+        code_acceptance_activity_count: 30,
+        loc_suggested_to_add_sum: 80,
+        loc_suggested_to_delete_sum: 0,
+        loc_added_sum: 30,
+        loc_deleted_sum: 0,
+      },
+    ],
+    totals_by_ide: [{ ide: "vscode" }],
+  },
+  {
+    user_id: 2,
+    user_login: "user-2",
+    day: "2024-07-22",
+    used_chat: false,
+    user_initiated_interaction_count: 0,
+    code_generation_activity_count: 0,
+    code_acceptance_activity_count: 0,
+    loc_suggested_to_add_sum: 0,
+    loc_suggested_to_delete_sum: 0,
+    loc_added_sum: 0,
+    loc_deleted_sum: 0,
+    totals_by_language_feature: [],
+    totals_by_ide: [],
+  },
+];

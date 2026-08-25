@@ -1,0 +1,26 @@
+[
+  {
+    "day": "2026-06-24",
+    "organization_id": "test-org",
+    "daily_active_users": 24,
+    "weekly_active_users": 40,
+    "monthly_active_users": 60,
+    "daily_active_cli_users": 6,
+    "daily_active_copilot_app_users": 2,
+    "daily_active_copilot_cloud_agent_users": 1,
+    "daily_active_copilot_code_review_users": 5,
+    "daily_passive_copilot_code_review_users": 3,
+    "pull_requests": {
+      "created_count": 30,
+      "merged_count": 22,
+      "reviewed_count": 18,
+      "copilot_authored_count": 5,
+      "copilot_reviewed_count": 9,
+      "median_minutes_to_merge": 145.5
+    },
+    "totals_by_ai_adoption_phase": [
+      { "phase": "exploring", "phase_number": 1, "average_ai_credits_used": 3.2 },
+      { "phase": "engaged", "phase_number": 3, "average_ai_credits_used": 11.8 }
+    ]
+  }
+]

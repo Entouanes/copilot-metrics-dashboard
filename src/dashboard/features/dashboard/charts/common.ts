@@ -74,9 +74,14 @@ export const computeEditorData = (
 ): Array<PieChartData> => {
   const editorMap = new Map<string, PieChartData>();
 
-  // Aggregate data
+  // Aggregate data. `editor` may be empty on breakdown rows that only carry language-dimension
+  // data (see applyTimeFrameLabel) - skip those so they don't pollute the Editor chart with a
+  // bogus blank bucket.
   filteredData.forEach(({ breakdown }) => {
     breakdown.forEach(({ editor, active_users }) => {
+      if (!editor) {
+        return;
+      }
       const editorData = editorMap.get(editor) || {
         id: editor,
         name: editor,
@@ -116,9 +121,14 @@ export const computeLanguageData = (
 ): Array<PieChartData> => {
   const languageMap = new Map<string, PieChartData>();
 
-  // Aggregate data
+  // Aggregate data. `language` may be empty on breakdown rows that only carry editor-dimension
+  // data (see applyTimeFrameLabel) - skip those so they don't pollute the Language chart with a
+  // bogus blank bucket.
   filteredData.forEach(({ breakdown }) => {
     breakdown.forEach(({ language, active_users }) => {
+      if (!language) {
+        return;
+      }
       const languageData = languageMap.get(language) || {
         id: language,
         name: language,

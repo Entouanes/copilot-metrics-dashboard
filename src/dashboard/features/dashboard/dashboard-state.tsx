@@ -278,15 +278,23 @@ class DashboardState {
   private extractUniqueTeams(): DropdownFilterItem[] {
     const teams: DropdownFilterItem[] = [];
 
-    // Use the fetched teams data instead of extracting from seats
+    // Use the fetched teams data instead of extracting from seats.
+    //
+    // Gen-3 migration note: team filtering values must be the team *slug*, not the display
+    // *name*, because the Cosmos `user_metrics_history` documents are stamped with `teams`
+    // slugs (joined in at ingestion time from the `user-teams` report, which only carries
+    // slugs - see CopilotReportsIngestion.TagUsersWithTeams). Using `team.slug` here keeps the
+    // dropdown's filter value consistent with what's actually stored and queried
+    // (`ARRAY_CONTAINS(c.teams, @team)`); the trade-off is the dropdown shows the slug instead
+    // of the friendlier display name for teams whose slug differs from their name.
     if (this.teamsData && this.teamsData.length > 0) {
       this.teamsData.forEach((team) => {
-        if (team && team.name) {
-          const teamName = team.name;
-          const index = teams.findIndex((t) => t.value === teamName);
+        const teamValue = team?.slug || team?.name;
+        if (teamValue) {
+          const index = teams.findIndex((t) => t.value === teamValue);
 
           if (index === -1) {
-            teams.push({ value: teamName, isSelected: false });
+            teams.push({ value: teamValue, isSelected: false });
           }
         }
       });
