@@ -1,5 +1,9 @@
-import { formatResponseError, unknownResponseError } from "@/features/common/response-error";
-import { CopilotMetrics, CopilotUsageOutput } from "@/features/common/models";
+import { unknownResponseError } from "@/features/common/response-error";
+import {
+  CopilotUsageOutput,
+  UserDailyMetrics,
+  UserTeamRecord,
+} from "@/features/common/models";
 import { ServerActionResponse } from "@/features/common/server-action-response";
 import { SqlQuerySpec } from "@azure/cosmos";
 import { format } from "date-fns";
@@ -7,6 +11,13 @@ import { cosmosClient, cosmosConfiguration } from "./cosmos-db-service";
 import { ensureGitHubEnvConfig } from "./env-service";
 import { stringIsNullOrEmpty, applyTimeFrameLabel } from "../utils/helpers";
 import { sampleData } from "./sample-data";
+import {
+  ReportScope,
+  enumerateDays,
+  getUserTeamsDaily,
+  getUsersDaily,
+  getUsersRolling28Day,
+} from "./github-copilot-reports-client";
 
 export interface IFilter {
   startDate?: Date;
@@ -15,6 +26,13 @@ export interface IFilter {
   organization: string;
   team: string[];
 }
+
+// Direct-API (no Cosmos configured) fallback only supports bounded 1-day-at-a-time backfills;
+// this guards against an unbounded number of GitHub API calls if a very wide date range is
+// requested. The documented, primary architecture is Cosmos DB fed by the ingestion Azure
+// Function, which has no such limit (it re-fetches the trailing 28 days every run and can be
+// backfilled further via the `*-1-day` endpoints on its own schedule).
+const MAX_DIRECT_API_DAYS = 90;
 
 export const getCopilotMetrics = async (
   filter: IFilter
@@ -40,48 +58,53 @@ export const getCopilotMetrics = async (
           filter.organization = organization;
         }
         break;
-    }    if (isCosmosConfig) {
+    }
+
+    if (isCosmosConfig) {
       return getCopilotMetricsFromDatabase(filter);
     }
-    
-    // If teams are specified, use the teams-specific API function
-    if (filter.team && filter.team.length > 0) {
-      return getCopilotTeamsMetricsFromApi(filter);
-    }
-    
+
     return getCopilotMetricsFromApi(filter);
   } catch (e) {
     return unknownResponseError(e);
   }
 };
 
-const fetchCopilotMetrics = async (
-  url: string,
-  token: string,
-  version: string,
-  entityName: string
-): Promise<ServerActionResponse<CopilotUsageOutput[]>> => {
-  const response = await fetch(url, {
-    cache: "no-store",
-    headers: {
-      Accept: `application/vnd.github+json`,
-      Authorization: `Bearer ${token}`,
-      "X-GitHub-Api-Version": version,
-    },
+/**
+ * Joins per-user daily records with user-team membership rows for the same day (never across
+ * days - team membership can change day to day), stamping matching team slugs onto each user
+ * record's `teams` array. Mirrors `CopilotReportsIngestion.TagUsersWithTeams` in the .NET
+ * ingestion pipeline.
+ */
+const tagUsersWithTeams = (
+  users: UserDailyMetrics[],
+  userTeams: UserTeamRecord[]
+): UserDailyMetrics[] => {
+  const teamsByUserAndDay = new Map<string, Set<string>>();
+  userTeams.forEach((row) => {
+    const key = `${row.user_id}|${row.day}`;
+    const slugs = teamsByUserAndDay.get(key) || new Set<string>();
+    slugs.add(row.slug);
+    teamsByUserAndDay.set(key, slugs);
   });
 
-  if (!response.ok) {
-    return formatResponseError(entityName, response);
-  }
-
-  const data = await response.json();
-  const dataWithTimeFrame = applyTimeFrameLabel(data);
-  return {
-    status: "OK",
-    response: dataWithTimeFrame,
-  };
+  return users.map((user) => {
+    const slugs = teamsByUserAndDay.get(`${user.user_id}|${user.day}`);
+    return { ...user, teams: slugs ? Array.from(slugs) : [] };
+  });
 };
 
+/**
+ * Gen-3 direct-API fallback used only when Cosmos DB isn't configured. Fetches per-user daily
+ * activity directly from GitHub's report-download endpoints (two-step envelope + NDJSON flow),
+ * optionally joining in user-team membership when a team filter is supplied (there is no
+ * pre-aggregated team-level report in Gen-3 - see `tagUsersWithTeams`).
+ *
+ * Behavior differs slightly from the legacy Gen-2 fallback: Gen-3 doesn't support an arbitrary
+ * `since`/`until` range in one call, so when no explicit date range is given this uses the
+ * `*-users-28-day/latest` report (matching the ingestion pipeline's default window); when a
+ * date range is given, it fetches one day at a time (capped at `MAX_DIRECT_API_DAYS`).
+ */
 export const getCopilotMetricsFromApi = async (
   filter: IFilter
 ): Promise<ServerActionResponse<CopilotUsageOutput[]>> => {
@@ -90,116 +113,51 @@ export const getCopilotMetricsFromApi = async (
   if (env.status !== "OK") {
     return env;
   }
-  
-  if (filter.team && filter.team.length > 0) {
-    return getCopilotTeamsMetricsFromApi(filter);
-  }
 
   const { token, version } = env.response;
+  const scope: ReportScope = filter.enterprise ? "enterprise" : "organization";
+  const entity = filter.enterprise || filter.organization;
 
   try {
-    const queryParams = new URLSearchParams();
+    let users: UserDailyMetrics[];
+    let days: string[];
 
-    if (filter.startDate) {
-      queryParams.append("since", format(filter.startDate, "yyyy-MM-dd"));
-    }
-    if (filter.endDate) {
-      queryParams.append("until", format(filter.endDate, "yyyy-MM-dd"));
-    }
-
-    const queryString = queryParams.toString()
-      ? `?${queryParams.toString()}`
-      : "";
-
-    if (filter.enterprise) {
-      const url = `https://api.github.com/enterprises/${filter.enterprise}/copilot/metrics${queryString}`;
-      return fetchCopilotMetrics(url, token, version, filter.enterprise);
+    if (filter.startDate && filter.endDate) {
+      days = enumerateDays(filter.startDate, filter.endDate).slice(
+        -MAX_DIRECT_API_DAYS
+      );
+      const perDay = await Promise.all(
+        days.map((day) =>
+          getUsersDaily<UserDailyMetrics>(scope, entity, day, token, version)
+        )
+      );
+      users = perDay.flat();
     } else {
-      const url = `https://api.github.com/orgs/${filter.organization}/copilot/metrics${queryString}`;
-      return fetchCopilotMetrics(url, token, version, filter.organization);
-    }
-  } catch (e) {
-    return unknownResponseError(e);
-  }
-};
-
-/**
- * Fetches Copilot metrics for specific teams from the GitHub API
- * @param filter - Filter containing team names and date range
- * @returns Promise with combined metrics for all specified teams
- */
-export const getCopilotTeamsMetricsFromApi = async (
-  filter: IFilter
-): Promise<ServerActionResponse<CopilotUsageOutput[]>> => {
-  const env = ensureGitHubEnvConfig();
-
-  if (env.status !== "OK") {
-    return env;
-  }
-
-  const { token, version } = env.response;
-  try {
-    // If no teams specified, return empty array
-    if (!filter.team || filter.team.length === 0) {
-      return {
-        status: "OK",
-        response: [],
-      };
+      users = await getUsersRolling28Day<UserDailyMetrics>(
+        scope,
+        entity,
+        token,
+        version
+      );
+      days = Array.from(new Set(users.map((u) => u.day)));
     }
 
-    const queryParams = new URLSearchParams();
-
-    if (filter.startDate) {
-      queryParams.append("since", format(filter.startDate, "yyyy-MM-dd"));
-    }
-    if (filter.endDate) {
-      queryParams.append("until", format(filter.endDate, "yyyy-MM-dd"));
-    }
-
-    const queryString = queryParams.toString()
-      ? `?${queryParams.toString()}`
-      : "";
-
-    // Fetch metrics for each team and combine results
-    const teamMetricsPromises = filter.team.map(async (teamSlug) => {
-      let url: string;
-      let entityName: string;
-
-      if (filter.enterprise) {
-        // For enterprise-level team metrics
-        url = `https://api.github.com/enterprises/${filter.enterprise}/team/${teamSlug}/copilot/metrics${queryString}`;
-        entityName = `${filter.enterprise}/team/${teamSlug}`;
-      } else {
-        // For organization-level team metrics
-        url = `https://api.github.com/orgs/${filter.organization}/team/${teamSlug}/copilot/metrics${queryString}`;
-        entityName = `${filter.organization}/team/${teamSlug}`;
-      }
-
-      return fetchCopilotMetrics(url, token, version, entityName);
-    });
-
-    const teamMetricsResults = await Promise.all(teamMetricsPromises);
-
-    // Check if any requests failed
-    const failedResults = teamMetricsResults.filter(result => result.status !== "OK");
-    if (failedResults.length > 0) {
-      // Return the first error encountered
-      return failedResults[0];
+    if (filter.team && filter.team.length > 0) {
+      const perDayTeams = await Promise.all(
+        days.map((day) =>
+          getUserTeamsDaily<UserTeamRecord>(scope, entity, day, token, version)
+        )
+      );
+      const userTeams = perDayTeams.flat();
+      users = tagUsersWithTeams(users, userTeams).filter((user) =>
+        (user.teams || []).some((slug) => filter.team.includes(slug))
+      );
     }
 
-    // Combine all successful results
-    const allMetrics: CopilotUsageOutput[] = [];
-    teamMetricsResults.forEach(result => {
-      if (result.status === "OK") {
-        allMetrics.push(...result.response);
-      }    });
-
-    // Sort by day to maintain consistency
-    allMetrics.sort((a, b) => new Date(a.day).getTime() - new Date(b.day).getTime());
-
+    const dataWithTimeFrame = applyTimeFrameLabel(users);
     return {
       status: "OK",
-      response: allMetrics,
+      response: dataWithTimeFrame,
     };
   } catch (e) {
     return unknownResponseError(e);
@@ -211,11 +169,11 @@ export const getCopilotMetricsFromDatabase = async (
 ): Promise<ServerActionResponse<CopilotUsageOutput[]>> => {
   const client = cosmosClient();
   const database = client.database("platform-engineering");
-  const container = database.container("metrics_history");
+  const container = database.container("user_metrics_history");
 
   let start = "";
   let end = "";
-  const maxDays = 365 * 2; // maximum 2 years of data
+  const maxItems = 365 * 2 * 2000; // ~2 years of data across up to ~2000 users/day
   const maximumDays = 31;
 
   if (filter.startDate && filter.endDate) {
@@ -232,7 +190,7 @@ export const getCopilotMetricsFromDatabase = async (
   }
 
   let querySpec: SqlQuerySpec = {
-    query: `SELECT * FROM c WHERE c.date >= @start AND c.date <= @end`,
+    query: `SELECT * FROM c WHERE c.day >= @start AND c.day <= @end`,
     parameters: [
       { name: "@start", value: start },
       { name: "@end", value: end },
@@ -240,7 +198,7 @@ export const getCopilotMetricsFromDatabase = async (
   };
 
   if (filter.enterprise) {
-    querySpec.query += ` AND c.enterprise = @enterprise`;
+    querySpec.query += ` AND c.enterprise_id = @enterprise`;
     querySpec.parameters?.push({
       name: "@enterprise",
       value: filter.enterprise,
@@ -248,32 +206,31 @@ export const getCopilotMetricsFromDatabase = async (
   }
 
   if (filter.organization) {
-    querySpec.query += ` AND c.organization = @organization`;
+    querySpec.query += ` AND c.organization_id = @organization`;
     querySpec.parameters?.push({
       name: "@organization",
       value: filter.organization,
     });
   }
+
   if (filter.team && filter.team.length > 0) {
     if (filter.team.length === 1) {
-      querySpec.query += ` AND c.team = @team`;
+      querySpec.query += ` AND ARRAY_CONTAINS(c.teams, @team)`;
       querySpec.parameters?.push({ name: "@team", value: filter.team[0] });
     } else {
       const teamConditions = filter.team
-        .map((_, index) => `c.team = @team${index}`)
+        .map((_, index) => `ARRAY_CONTAINS(c.teams, @team${index})`)
         .join(" OR ");
       querySpec.query += ` AND (${teamConditions})`;
       filter.team.forEach((team, index) => {
         querySpec.parameters?.push({ name: `@team${index}`, value: team });
       });
     }
-  }else {
-    querySpec.query += ` AND c.team = null`;
   }
 
   const { resources } = await container.items
-    .query<CopilotMetrics>(querySpec, {
-      maxItemCount: maxDays,
+    .query<UserDailyMetrics>(querySpec, {
+      maxItemCount: maxItems,
     })
     .fetchAll();
 

@@ -28,11 +28,13 @@ The infrastructure deploys the following Azure resources:
 
 ## Database Schema
 
-The Cosmos DB database (`platform-engineering`) contains three containers:
+The Cosmos DB database (`platform-engineering`) contains five containers:
 
 1. **`history`** - Organization-level historical data (partitioned by `/Month`)
-2. **`metrics_history`** - Detailed metrics history (partitioned by `/date`)
+2. **`metrics_history`** - Legacy Gen-2 metrics history, retained as read-only historical data (partitioned by `/date`). No longer written to after the Gen-3 migration.
 3. **`seats_history`** - Seat allocation history (partitioned by `/date`)
+4. **`user_metrics_history`** - Gen-3 per-user daily Copilot activity, including a `teams` array joined in at ingestion time from the `user-teams` report (partitioned by `/day`)
+5. **`aggregated_metrics_history`** - Gen-3 org/enterprise-wide daily aggregated Copilot activity (partitioned by `/day`)
 
 ## Configuration Parameters
 
@@ -51,23 +53,42 @@ The Cosmos DB database (`platform-engineering`) contains three containers:
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `githubAPIVersion` | GitHub API version | `2022-11-28` |
+| `githubAPIVersion` | GitHub API version | `2026-03-10` |
 | `useTestData` | Use test data instead of real API | `false` |
 | `resourceGroupName` | Custom resource group name | `rg-{name}` |
 
 ## GitHub Token Requirements
 
+> **Note:** the GitHub Copilot Metrics API has migrated from the legacy Gen-2 `.../copilot/metrics`
+> endpoints to the Gen-3 `.../copilot/metrics/reports/...` report-download endpoints (the Gen-2
+> endpoints are scheduled to sunset April 2, 2026). The scopes below reflect the Gen-3
+> requirements. This is a **token/PAT scope** requirement, distinct from the **enterprise policy**
+> requirement below — both are needed.
+
 The GitHub Personal Access Token must have the following scopes:
 
 ### For Organization scope:
-- `read:org` - Read organization membership
+- `read:org` - Read organization membership and access Copilot metrics reports for the organization
 - `read:user` - Read user profile information
 - `copilot` - Access GitHub Copilot metrics
 
 ### For Enterprise scope:
-- `read:enterprise` - Read enterprise information
+- `read:enterprise` (or `manage_billing:copilot`) - Access Copilot metrics reports for the enterprise
 - `read:org` - Read organization membership
 - `copilot` - Access GitHub Copilot metrics
+
+Equivalent fine-grained PAT permissions, or the enterprise owner / billing manager role (or a
+custom role with the "View Enterprise Copilot Metrics" / "View Organization Copilot Metrics"
+fine-grained role), are also accepted.
+
+### Enterprise policy prerequisite (separate from token scope)
+
+In addition to the token scopes above, the enterprise-wide **"Copilot usage metrics" policy must
+be set to Enabled everywhere** (Enterprise settings → Copilot → Policies). If this policy is
+disabled for any organization in scope, the Gen-3 report endpoints return no data for that
+organization even though the token/auth is otherwise valid. This is an organizational
+configuration step outside of this codebase and must be confirmed by the customer's GitHub
+enterprise admin before deployment.
 
 ## Deployment
 

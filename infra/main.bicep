@@ -22,12 +22,12 @@ param githubOrganizationName string
 param githubAPIScope string
 
 @secure()
-@description('PAT to call Github API')
+@description('PAT to call Github API. Required scopes: read:org for organization scope, or read:enterprise (or manage_billing:copilot) for enterprise scope (fine-grained "View ... Copilot Metrics" roles are also accepted). The enterprise-wide "Copilot usage metrics" policy must also be set to Enabled for reports to return data. See README for details.')
 param githubToken string
 
-@description('API version for the GitHub API e.g. 2022-11-28')
+@description('API version for the GitHub API e.g. 2026-03-10. Required for the Gen-3 Copilot Metrics report-download endpoints; see README for details.')
 @minLength(1)
-param githubAPIVersion string = '2022-11-28'
+param githubAPIVersion string = '2026-03-10'
 
 @description('True to use Test Data instead of calling the real API')
 param useTestData bool

@@ -1,0 +1,26 @@
+[
+  {
+    "user_id": 1001,
+    "user_login": "octocat",
+    "day": "2026-06-24",
+    "organization_id": "test-org",
+    "team_id": 5001,
+    "slug": "platform-engineering"
+  },
+  {
+    "user_id": 1002,
+    "user_login": "hubot",
+    "day": "2026-06-24",
+    "organization_id": "test-org",
+    "team_id": 5001,
+    "slug": "platform-engineering"
+  },
+  {
+    "user_id": 1001,
+    "user_login": "octocat",
+    "day": "2026-06-24",
+    "organization_id": "test-org",
+    "team_id": 5002,
+    "slug": "developer-experience"
+  }
+]
